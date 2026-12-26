@@ -1,19 +1,26 @@
 import contextlib
+import ipaddress
 import logging
 import os
-import sys
 from collections.abc import AsyncIterator
+
+import requests
+import uvicorn
+from markitdown import FileConversionException, MarkItDown, UnsupportedFormatException
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from starlette.applications import Starlette
-from markitdown import MarkItDown, FileConversionException, UnsupportedFormatException
-import requests
-import uvicorn
+
+from markitdown_mcp._auth import auth0_config_from_environment
 
 logger = logging.getLogger(__name__)
 
-# Initialize the MCP server for MarkItDown
-mcp = MCPServer("markitdown")
+auth0_config = auth0_config_from_environment(os.environ)
+mcp = MCPServer(
+    "markitdown",
+    auth=auth0_config.settings if auth0_config else None,
+    token_verifier=auth0_config.token_verifier if auth0_config else None,
+)
 
 
 @mcp.tool()
@@ -58,6 +65,12 @@ def check_plugins_enabled() -> bool:
 def create_starlette_app(
     mcp_server: MCPServer, *, host: str = "127.0.0.1", debug: bool = False
 ) -> Starlette:
+    if not _is_loopback_host(host) and mcp_server.settings.auth is None:
+        raise RuntimeError(
+            "Refusing to bind the unauthenticated MCP server to a non-localhost "
+            "interface. Configure Auth0 before exposing HTTP or SSE."
+        )
+
     sse_app = mcp_server.sse_app(host=host)
     http_app = mcp_server.streamable_http_app(
         json_response=True,
@@ -77,6 +90,15 @@ def create_starlette_app(
         routes=[*sse_app.routes, *http_app.routes],
         lifespan=lifespan,
     )
+
+
+def _is_loopback_host(host: str) -> bool:
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 # Main entry point
@@ -109,23 +131,13 @@ def main():
         parser.error(
             "Host and port arguments are only valid when using streamable HTTP or SSE transport (see: --http)."
         )
-        sys.exit(1)
 
     if use_http:
         host = args.host if args.host else "127.0.0.1"
-        if args.host and args.host not in ("127.0.0.1", "localhost"):
-            print(
-                "\n"
-                "WARNING: The server is being bound to a non-localhost interface "
-                f"({host}).\n"
-                "This exposes the server to other machines on the network or Internet.\n"
-                "The server has NO authentication and runs with your user's privileges.\n"
-                "Any process or user that can reach this interface can read files and\n"
-                "fetch network resources accessible to this user.\n"
-                "Only proceed if you understand the security implications.\n",
-                file=sys.stderr,
-            )
-        starlette_app = create_starlette_app(mcp, host=host, debug=True)
+        try:
+            starlette_app = create_starlette_app(mcp, host=host)
+        except RuntimeError as exc:
+            parser.error(str(exc))
         uvicorn.run(
             starlette_app,
             host=host,
