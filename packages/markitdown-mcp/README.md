@@ -98,6 +98,39 @@ If you want to mount a directory, adjust it accordingly:
 }
 ```
 
+## Accessing from the Claude Android app
+
+The Android app cannot launch a local STDIO server. To use MarkItDown from Android, deploy its Streamable HTTP endpoint to Render and configure Auth0 as the OAuth provider. The server validates Auth0 access tokens and only accepts the Auth0 user configured in `MARKITDOWN_AUTH0_ALLOWED_SUB`.
+
+### Configure Auth0
+
+1. Create an Auth0 API with the identifier `https://YOUR-SERVICE.onrender.com/mcp`, signing algorithm **RS256**, and the `convert:document` permission.
+2. Enable the Auth0 dynamic client registration / client ID metadata features required for Claude custom connectors.
+3. Configure an Auth0 login connection for your account and note your user's Auth0 ID (the `sub` claim, such as `auth0|...`).
+
+### Deploy to Render
+
+Create a Render Web Service from this repository using the Dockerfile in `packages/markitdown-mcp`. Set its start command to:
+
+```text
+--http --host 0.0.0.0 --port 10000
+```
+
+In the service's environment settings, add:
+
+```text
+MARKITDOWN_PUBLIC_URL=https://YOUR-SERVICE.onrender.com
+MARKITDOWN_AUTH0_ISSUER=https://YOUR-AUTH0-DOMAIN/
+MARKITDOWN_AUTH0_AUDIENCE=https://YOUR-SERVICE.onrender.com/mcp
+MARKITDOWN_AUTH0_ALLOWED_SUB=YOUR-AUTH0-USER-ID
+```
+
+Use the exact issuer URL shown by Auth0, including its trailing slash. The audience must exactly match the Render URL plus `/mcp`. The server refuses to bind to a non-localhost interface unless all four settings are present and valid.
+
+In Claude's web app, add a custom connector using `https://YOUR-SERVICE.onrender.com/mcp` and complete the Auth0 sign-in. The connector is then available in the Android app using the same Claude account.
+
+Files on an Android device are not automatically available to a remote server. To convert a file, make it reachable by the server, for example through an HTTPS URL. Do not mount sensitive files into a public service.
+
 ## Debugging
 
 To debug the MCP server you can use the `MCP Inspector` tool.
@@ -131,7 +164,7 @@ Finally:
 
 ## Security Considerations
 
-The server does not support authentication, and runs with the privileges of the user running it. For this reason, when running in SSE or Streamable HTTP mode, the server binds by default to `localhost`. Even still, it is important to recognize that the server can be accessed by any process or users on the same local machine, and that the `convert_to_markdown` tool can be used to read any file that the server's user has access to, or any data from the network. If you require additional security, consider running the server in a sandboxed environment, such as a virtual machine or container, and ensure that the user permissions are properly configured to limit access to sensitive files and network segments. Above all, DO NOT bind the server to other interfaces (non-localhost) unless you understand the security implications of doing so.
+HTTP and SSE authentication is optional for local use and can be enabled with the Auth0 configuration described above. Without authentication configured, the server refuses to bind to non-localhost interfaces. Even on localhost, other local processes and users may be able to access it. The `convert_to_markdown` tool can read files and fetch network resources available to the server process, so use a sandbox with the narrowest necessary permissions. Do not expose the HTTP or SSE transports to other interfaces without configuring and testing authentication first.
 
 Although MarkItDown enforces some resource limits, callers are responsible for configuring process or sandbox limits to protect against resource exhaustion.
 
