@@ -98,6 +98,14 @@ If you want to mount a directory, adjust it accordingly:
 }
 ```
 
+## Accessing from the Claude Android app
+
+The Android app cannot launch a local STDIO server. To use MarkItDown from Android, you need to deploy an MCP server at an HTTPS address and add it as a connector to your Claude account. The server supports Streamable HTTP; configure the connector with its `/mcp` endpoint.
+
+**Security warning:** this package does not provide authentication for HTTP or SSE. Do not expose it directly to the Internet or bind it to a public interface without a separate, properly configured authentication layer compatible with Claude connectors. The server can read local files available to its process and fetch network resources. The project does not provide a ready-to-deploy, authenticated cloud service.
+
+Files on an Android device are not automatically available to a remote server. To convert a file, it must be reachable by the server, for example through a mounted server-side directory or an accessible HTTPS URL.
+
 ## Debugging
 
 To debug the MCP server you can use the `MCP Inspector` tool.
